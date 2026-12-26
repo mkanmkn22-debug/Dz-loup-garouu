@@ -1,5 +1,5 @@
-<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DZ Loup Garou</title>
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070b1f"><link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon.svg"><title>DZ Loup Garou</title>
 <style>
 :root{--bg:#14213d;--card:#1f3158;--ink:#f2efe6;--moon:#f4c95d;--red:#c8374a}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Tahoma,sans-serif;transition:background .5s}
@@ -29,13 +29,32 @@ h1{text-shadow:0 0 18px #f4c95d99}button{transition:transform .15s;font-weight:b
 #card{position:fixed;inset:0;background:#000d;display:grid;place-items:center;z-index:10;text-align:center}
 #card div{background:linear-gradient(160deg,#2b4174,#0d1530);border:3px solid var(--moon);border-radius:20px;padding:30px;width:240px;white-space:pre-line;font-size:1.3rem;animation:flip .8s}
 @keyframes flip{from{transform:rotateY(180deg) scale(.5)}}
+body{font-family:'Cairo',Tahoma,sans-serif}
+h1{background:linear-gradient(90deg,#f4c95d,#fff6d0,#e8703a,#f4c95d);background-size:300%;-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;animation:shine 5s linear infinite;letter-spacing:2px}
+@keyframes shine{to{background-position:300%}}
+#login,#game{background:#0b1230b3;border:1px solid #f4c95d55;border-radius:22px;padding:16px;box-shadow:0 10px 40px #0008;backdrop-filter:blur(8px)}
+input{background:#fff1;color:var(--ink);border:1px solid #fff3}
+button{background:linear-gradient(#ffe08a,#eeb23c);box-shadow:0 4px 0 #9a6a14;margin-bottom:6px}
+#players{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+#players button{position:relative;background:linear-gradient(160deg,#2d4a80,#131f42)}#players button:disabled{opacity:1}
+#players .wolf{background:linear-gradient(160deg,#d9455a,#5d0f1c)}#players .dead{filter:grayscale(1);opacity:.5}
+#players .talk{outline:3px solid #4ade80;box-shadow:0 0 18px #4ade80}
+.votes{position:absolute;top:-6px;left:-6px;background:var(--red);border-radius:20px;padding:0 9px}
+#me{text-align:center;font-size:14px;opacity:.85}#ghost{text-align:center;background:#fff2;border-radius:12px;padding:6px}
+*{-webkit-tap-highlight-color:transparent}main{padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+button{min-height:46px;touch-action:manipulation}input{font-size:17px}
+#bar{position:sticky;top:env(safe-area-inset-top);z-index:5}#players button{min-height:96px;font-size:15px}
+.lite #game,.lite #login{backdrop-filter:none}.lite body::before,.lite h1{animation:none}
+#players .pick{outline:3px dashed #fff;transform:scale(1.06)}
+#card div{max-height:80vh;overflow-y:auto}#bar.hurry i{background:var(--red)}
 </style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap">
 <div id="banner"></div><div id="card" hidden><div></div></div><main><h1>DZ Loup Garou</h1>
 <section id="login"><input id="name" placeholder="اسمك" maxlength="16"><input id="code" placeholder="رمز الغرفة (نفس الرمز لأصدقائك)" maxlength="8"><button id="join">دخول وتشغيل المايك</button></section>
-<section id="game" hidden><b id="head"></b><div id="bar"><i></i></div><p id="hint"></p><div id="players"></div>
+<section id="game" hidden><div id="me"></div><div id="ghost" hidden>👻 راك ميت: تسمع نقاش النهار وما تهدرش</div><b id="head"></b><div id="bar"><i></i></div><p id="hint"></p><div id="players"></div>
 <button id="invite">➕ اعرض صحابك</button> <button id="start">ابدأ اللعبة</button> <button id="done">أنهيت كلامي</button> <button id="reveal"></button>
-<button id="mute">🎙️ المايك شغّال</button><div id="log"></div><div id="chat" aria-live="polite"></div><div id="say"><input id="msg" maxlength="150" placeholder="اكتب رسالة"><button id="send">ابعث</button></div></section>
-<p id="err" role="alert"></p><details><summary>📜 كيفاش تلعب</summary><p>الذيب يقتل في الليل، الشوّافة تكشف لاعب، العسّاس يحمي لاعب، الصيّاد (من 6 لاعبين) يختار واحد يدّيه معاه إذا مات، ولد الدشرة يناقش ويصوّت.</p></details>
+<button id="voice">🔊 الراوي شغّال</button> <button id="mute">🎙️ المايك شغّال</button><div id="log"></div><div id="chat" aria-live="polite"></div><div id="say"><input id="msg" maxlength="150" placeholder="اكتب رسالة"><button id="send">ابعث</button></div></section>
+<p id="err" role="alert"></p><button id="full">⛶ ملء الشاشة</button><details><summary>📜 كيفاش تلعب</summary><p>الذيب يقتل في الليل، الشوّافة تكشف لاعب، العسّاس يحمي لاعب، الصيّاد (من 6 لاعبين) يختار واحد يدّيه معاه إذا مات، ولد الدشرة يناقش ويصوّت.</p></details>
 <div class="ad"><!-- ضع هنا كود إعلان AdSense الخاص بك -->مساحة إعلانية</div></main>
 <script src="/socket.io/socket.io.js"></script>
 <script>
@@ -50,7 +69,8 @@ function peer(id){
   if(peers[id])return peers[id];
   const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]}),p=peers[id]={pc,q:Promise.resolve()};
   pc.onicecandidate=e=>e.candidate&&io_.emit('signal',{to:id,data:{ice:e.candidate}});
-  pc.ontrack=e=>{p.audio=new Audio();p.audio.srcObject=new MediaStream([e.track]);p.audio.play().catch(()=>{})};
+  pc.ontrack=e=>{p.audio=new Audio();p.audio.srcObject=new MediaStream([e.track]);p.audio.play().catch(()=>{});
+    if(ac){p.an=ac.createAnalyser();p.an.fftSize=256;ac.createMediaStreamSource(p.audio.srcObject).connect(p.an)}};
   return p;
 }
 function route(){for(const[id,p]of Object.entries(peers))p.tx?.sender.replaceTrack(st?.sendTo.includes(id)&&mic?mic:null)}
@@ -66,7 +86,9 @@ io_.on('signal',({from,data})=>{const p=peer(from);p.q=p.q.then(async()=>{
 }).catch(console.error)});
 io_.on('left',id=>{peers[id]?.pc.close();delete peers[id]});
 io_.on('err',m=>$('err').textContent=m);
-io_.on('disconnect',()=>$('err').textContent='انقطع الاتصال، أعد تحميل الصفحة');
+io_.on('disconnect',()=>$('err').textContent='انقطع الاتصال، راني نعاود نتصل...');
+io_.on('connect',()=>{if(!st)return;for(const id in peers){peers[id].pc.close();delete peers[id]}
+  io_.emit('join',{name:$('name').value,code:st.code,token})});
 io_.on('state',s=>{st=s;end=Date.now()+s.left;$('login').hidden=true;$('game').hidden=false;$('err').textContent='';route();render()});
 function render(){
   const{me,phase}=st;document.body.className=['discuss','speech','vote'].includes(phase)?'day':'';
@@ -95,10 +117,14 @@ io_.on('state',()=>{
   const{me,phase}=st,act=me.alive&&!me.acted&&(phase==='vote'||(phase==='night'&&(me.wolf||me.seer||me.guard||me.hunter)));
   $('hint').textContent=!me.alive&&phase!=='end'?'أنت ميت: تسمع ولا تتكلم.':phase==='lobby'?`الغرفة ${st.code}: ${st.players.length}/20 (أقل عدد 5)`:
     act?(phase==='vote'?'اختر من تعدمه':me.wolf?'اختر الضحية':me.seer?'اكشف لاعبًا':me.hunter?'شكون تدّي معاك؟':'احمِ لاعبًا'):me.info||'';
-  $('players').replaceChildren(...st.players.map(p=>{const b=document.createElement('button');
+  $('players').replaceChildren(...st.players.map(p=>{const b=document.createElement('button');b.dataset.id=p.id;
     b.textContent=(p.alive?'🧑🧔👩👳🧕👱👴👵'.match(/./gu)[[...p.name].reduce((a,c)=>a+c.codePointAt(0),0)%8]:'🪦')+'\n'+p.name+(p.role?' ('+p.role+')':'');
     b.className=[p.alive?'':'dead',p.id===st.speaker?'spk':'',p.role==='الذيب'?'wolf':''].join(' ');
-    b.disabled=!act||!p.alive;b.onclick=()=>io_.emit('act',p.id);return b}));
+    if(p.votes){const v=document.createElement('span');v.className='votes';v.textContent=p.votes;b.append(v)}
+    b.disabled=!act||!p.alive;if(pick===p.id&&act){b.classList.add('pick');b.append('\n✅ أكّد')}
+    b.onclick=()=>{if(pick!==p.id){pick=p.id;document.querySelectorAll('.pick').forEach(x=>x.classList.remove('pick'));
+      document.querySelectorAll('#players button span.ok').forEach(x=>x.remove());b.classList.add('pick');
+      const t=document.createElement('span');t.className='ok';t.textContent='\n✅ أكّد';b.append(t)}else{pick=null;navigator.vibrate?.(60);io_.emit('act',p.id)}};return b}));
   $('log').replaceChildren(...st.log.map(t=>Object.assign(document.createElement('div'),{textContent:t})));
   $('invite').hidden=phase!=='lobby';
   $('start').hidden=!(st.host===me.id&&['lobby','end'].includes(phase));
@@ -118,6 +144,32 @@ const send=()=>{if($('msg').value.trim()){io_.emit('chat',$('msg').value);$('msg
 $('send').onclick=send;$('msg').onkeydown=e=>e.key==='Enter'&&send();
 io_.on('chat',m=>{const d=document.createElement('div');d.textContent=m.name+': '+m.text;$('chat').append(d);
   while($('chat').children.length>50)$('chat').firstChild.remove();$('chat').scrollTop=1e6});
+let narr=true;
+$('voice').onclick=()=>{narr=!narr;speechSynthesis?.cancel();$('voice').textContent=narr?'🔊 الراوي شغّال':'🔈 الراوي مطفي'};
+let told='';
+io_.on('state',s=>{
+  $('ghost').hidden=s.me.alive||s.phase==='end'||s.phase==='lobby';
+  const{g,w}=s.me.stats;$('me').textContent=(w>=20?'👑 أسطورة الدشرة':w>=5?'⭐ محترف':'🌱 مبتدئ')+` | لعبت ${g} | ربحت ${w}`;
+  const line=s.log[s.log.length-1];
+  if(line&&line!==told){told=line;if(narr&&window.speechSynthesis){const u=new SpeechSynthesisUtterance(line);u.lang='ar';speechSynthesis.cancel();speechSynthesis.speak(u)}}
+});
+setInterval(()=>{for(const[id,p]of Object.entries(peers)){if(!p.an)continue;const d=new Uint8Array(128);p.an.getByteFrequencyData(d);
+  document.querySelector(`[data-id="${id}"]`)?.classList.toggle('talk',d.reduce((a,c)=>a+c,0)/128>18)}},200);
+if(navigator.deviceMemory<=4)document.documentElement.className='lite';
+try{$('name').value=localStorage.dzName||'';$('code').value=$('code').value||localStorage.dzCode||''}catch{}
+$('join').addEventListener('click',()=>{try{localStorage.dzName=$('name').value;localStorage.dzCode=$('code').value}catch{}});
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
+let pick=null,prev='',tick=0,done=false;
+io_.on('state',s=>{
+  if(s.phase!==prev){prev=s.phase;pick=null}
+  if(s.phase!=='end'){done=false;return}
+  if(done)return;done=true;
+  const win=[...s.log].reverse().find(l=>l.startsWith('فازت'))||'خلاص اللعب';
+  $('card').firstChild.textContent='🏆 '+win+'\n\n'+s.players.map(p=>(p.alive?'🙂':'🪦')+' '+p.name+': '+p.role).join('\n')+'\n\nاضغط باش تكمّل';
+  $('card').hidden=false;
+});
+setInterval(()=>{const left=Math.ceil((end-Date.now())/1000),h=st&&st.total&&left>0&&left<=10;
+  $('bar').classList.toggle('hurry',!!h);if(h&&left!==tick){tick=left;if(left<=5)howl(900,880)}},250);
 for(const k of['start','done','reveal'])$(k).onclick=()=>io_.emit(k);
 setInterval(()=>st&&render(),500);
 </script></html>

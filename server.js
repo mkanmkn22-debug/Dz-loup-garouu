@@ -1,8 +1,11 @@
 const express=require('express'),fs=require('fs'),crypto=require('crypto');
 const app=express(),http=require('http').createServer(app),io=require('socket.io')(http);
+app.get('/manifest.json',(q,res)=>res.json({name:'DZ Loup Garou',short_name:'Loup DZ',start_url:'/',display:'standalone',orientation:'portrait',background_color:'#070b1f',theme_color:'#070b1f',icons:[{src:'/icon.svg',sizes:'any',type:'image/svg+xml'}]}));
+app.get('/icon.svg',(q,res)=>res.type('svg').send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#14213d"/><text x="50" y="68" font-size="54" text-anchor="middle">🐺</text></svg>'));
 app.get('/',(q,res)=>res.sendFile(__dirname+'/index.html'));
 let coins={};try{coins=JSON.parse(fs.readFileSync('coins.json'))}catch{}
 const save=()=>fs.writeFileSync('coins.json',JSON.stringify(coins));
+let stats={};try{stats=JSON.parse(fs.readFileSync('stats.json'))}catch{}
 const rooms={},COST=50,T={night:60,discuss:60,speech:60,vote:45};
 const AR={wolf:'الذيب',seer:'الشوّافة',guard:'العسّاس',villager:'ولد الدشرة',hunter:'الصيّاد'};
 const list=r=>Object.values(r.players),alive=r=>list(r).filter(p=>p.alive);
@@ -21,8 +24,8 @@ function push(r){
     io.to(me.id).emit('state',{code:r.code,phase:r.phase,left:Math.max(0,r.until-Date.now()),total:(T[r.phase]||0)*1000,speaker:r.speaker,host:r.host,
       log:r.log.slice(-8),coins:coins[me.token]||0,cost:COST,sendTo,
       me:{id:me.id,role:AR[me.role],wolf:me.role==='wolf',seer:me.role==='seer',guard:me.role==='guard',hunter:me.role==='hunter',alive:me.alive,
-        acted:me.target!=null,info:me.info,canReveal:!me.alive&&me.byWolves&&!me.revealed&&!over},
-      players:list(r).map(p=>({id:p.id,name:p.name,alive:p.alive,
+        acted:me.target!=null,info:me.info,stats:stats[me.token]||{g:0,w:0},canReveal:!me.alive&&me.byWolves&&!me.revealed&&!over},
+      players:list(r).map(p=>({id:p.id,name:p.name,alive:p.alive,votes:r.phase==='vote'?alive(r).filter(x=>x.target===p.id).length:0,
         role:over||(p.role==='wolf'&&(me.role==='wolf'||me.revealed))?AR[p.role]:''}))});
   }
 }
@@ -51,6 +54,8 @@ function ended(r){
   if(w&&w<v)return false;
   say(r,w?'فازت الذئاب!':'فازت القرية!');
   list(r).forEach(p=>coins[p.token]=(coins[p.token]||0)+10+((p.role==='wolf')===!!w?20:0));
+  list(r).forEach(p=>{const t=stats[p.token]=stats[p.token]||{g:0,w:0};t.g++;if((p.role==='wolf')===!!w)t.w++});
+  fs.writeFileSync('stats.json',JSON.stringify(stats));
   save();go(r,'end',0);return true;
 }
 function next(r){
@@ -80,6 +85,16 @@ io.on('connection',s=>{
     const name=String(d.name||'').trim().slice(0,16),code=String(d.code||'').trim().toUpperCase().slice(0,8),token=String(d.token||'').slice(0,64);
     if(!name||!code||!token)return s.emit('err','اكتب اسمك ورمز الغرفة');
     const k='r:'+code;r=rooms[k]||(rooms[k]={code,players:{},phase:'lobby',until:0,log:[],host:s.id});
+    const old=list(r).find(p=>p.off&&p.token===token);
+    if(old){
+      const o=old.id;clearTimeout(old.timer);old.off=false;delete r.players[o];
+      s.emit('peers',list(r).filter(p=>!p.off).map(p=>p.id));
+      old.id=s.id;r.players[s.id]=me=old;
+      list(r).forEach(p=>{if(p.target===o)p.target=s.id;if(p.mark===o)p.mark=s.id});
+      if(r.speaker===o)r.speaker=s.id;if(r.host===o)r.host=s.id;
+      if(r.queue)r.queue=r.queue.map(x=>x===o?s.id:x);
+      return push(r);
+    }
     if(r.phase!=='lobby')return s.emit('err','اللعبة جارية في هذه الغرفة');
     if(list(r).length>=20)return s.emit('err','الغرفة ممتلئة (20 لاعبًا)');
     s.emit('peers',list(r).map(p=>p.id));
@@ -113,12 +128,17 @@ io.on('connection',s=>{
     coins[me.token]-=COST;save();me.revealed=true;push(r);
   });
   s.on('disconnect',()=>{
-    if(!me)return;const playing=!['lobby','end'].includes(r.phase);
-    say(r,'غادر '+me.name);delete r.players[s.id];s.broadcast.emit('left',s.id);
-    if(!list(r).length){clearTimeout(r.timer);delete rooms['r:'+r.code];return}
-    if(r.host===s.id)r.host=list(r)[0].id;
-    if(playing){if(ended(r))return;if(r.speaker===s.id)return next(r)}
-    push(r);
+    if(!me||me.id!==s.id)return;s.broadcast.emit('left',s.id);
+    if(['lobby','end'].includes(r.phase))return remove(r,me);
+    const room=r,p=me;p.off=true;p.timer=setTimeout(()=>remove(room,p),45000);
   });
 });
+function remove(r,p){
+  if(r.players[p.id]!==p)return;const playing=!['lobby','end'].includes(r.phase),id=p.id;
+  say(r,'غادر '+p.name);delete r.players[id];
+  if(!list(r).length){clearTimeout(r.timer);delete rooms['r:'+r.code];return}
+  if(r.host===id)r.host=list(r)[0].id;
+  if(playing){if(ended(r))return;if(r.speaker===id)return next(r)}
+  push(r);
+}
 http.listen(process.env.PORT||3000,()=>console.log('http://localhost:'+(process.env.PORT||3000)));
