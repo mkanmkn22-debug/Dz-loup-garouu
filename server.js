@@ -25,7 +25,7 @@ function push(r){
       log:r.log.slice(-8),coins:coins[me.token]||0,cost:COST,sendTo,
       me:{id:me.id,role:AR[me.role],wolf:me.role==='wolf',seer:me.role==='seer',guard:me.role==='guard',hunter:me.role==='hunter',alive:me.alive,
         acted:me.target!=null,info:me.info,stats:stats[me.token]||{g:0,w:0},canReveal:!me.alive&&me.byWolves&&!me.revealed&&!over},
-      players:list(r).map(p=>({id:p.id,name:p.name,alive:p.alive,votes:r.phase==='vote'?alive(r).filter(x=>x.target===p.id).length:0,
+      players:list(r).map(p=>({id:p.id,name:p.name,alive:p.alive,votes:r.phase==='vote'||(r.phase==='night'&&me.role==='wolf')?alive(r).filter(x=>x.target===p.id&&(r.phase==='vote'||x.role==='wolf')).length:0,
         role:over||(p.role==='wolf'&&(me.role==='wolf'||me.revealed))?AR[p.role]:''}))});
   }
 }
@@ -38,7 +38,7 @@ function go(r,phase,sec){
 function start(r){
   const ps=list(r).sort(()=>crypto.randomInt(3)-1),w=Math.max(1,Math.floor(ps.length/4));
   for(let i=ps.length-1;i>0;i--){const j=crypto.randomInt(i+1);[ps[i],ps[j]]=[ps[j],ps[i]]}
-  ps.forEach((p,i)=>Object.assign(p,{role:i<w?'wolf':i===w?'seer':i===w+1?'guard':i===w+2&&ps.length>=6?'hunter':'villager',alive:true,byWolves:false,revealed:false,info:'',mark:null}));
+  ps.forEach((p,i)=>Object.assign(p,{role:i<w?'wolf':i===w?'seer':i===w+1?'guard':i===w+2&&ps.length>=6?'hunter':'villager',alive:true,byWolves:false,revealed:false,info:'',mark:null,last:null}));
   r.log=['بدأت اللعبة. عدد الذئاب: '+w];night(r);
 }
 function night(r){say(r,'حلّ الليل، القرية تنام والذئاب تستيقظ.');r.speaker=null;go(r,'night',T.night)}
@@ -60,8 +60,11 @@ function ended(r){
 }
 function next(r){
   if(r.phase==='night'){
-    const a=alive(r),v=top(a.filter(p=>p.role==='wolf').map(p=>p.target));
-    const saved=a.find(p=>p.role==='guard')?.target,dead=r.players[v];
+    const a=alive(r),picks=a.filter(p=>p.role==='wolf').map(p=>p.target).filter(Boolean),
+      n=x=>picks.filter(y=>y===x).length,best=picks.filter(x=>n(x)===Math.max(...picks.map(n))),
+      v=best.length?best[crypto.randomInt(best.length)]:null;
+    const guard=a.find(p=>p.role==='guard'),saved=guard?.target;if(guard)guard.last=saved;
+    const dead=r.players[v];
     if(dead&&v!==saved){dead.alive=false;dead.byWolves=true;say(r,'طلع الصباح: الذئاب قتلت '+dead.name)}
     else say(r,'طلع الصباح: لم يمت أحد.');
     if(!ended(r)){say(r,'النقاش مفتوح لمدة دقيقة.');go(r,'discuss',T.discuss)}
@@ -81,7 +84,7 @@ function speech(r){
 io.on('connection',s=>{
   let r,me;
   s.on('join',d=>{
-    if(me||!d)return;
+    if(me||!d||![d.name,d.code,d.token].every(x=>typeof x==='string'))return;
     const name=String(d.name||'').trim().slice(0,16),code=String(d.code||'').trim().toUpperCase().slice(0,8),token=String(d.token||'').slice(0,64);
     if(!name||!code||!token)return s.emit('err','اكتب اسمك ورمز الغرفة');
     const k='r:'+code;r=rooms[k]||(rooms[k]={code,players:{},phase:'lobby',until:0,log:[],host:s.id});
@@ -90,7 +93,7 @@ io.on('connection',s=>{
       const o=old.id;clearTimeout(old.timer);old.off=false;delete r.players[o];
       s.emit('peers',list(r).filter(p=>!p.off).map(p=>p.id));
       old.id=s.id;r.players[s.id]=me=old;
-      list(r).forEach(p=>{if(p.target===o)p.target=s.id;if(p.mark===o)p.mark=s.id});
+      list(r).forEach(p=>{if(p.target===o)p.target=s.id;if(p.mark===o)p.mark=s.id;if(p.last===o)p.last=s.id});
       if(r.speaker===o)r.speaker=s.id;if(r.host===o)r.host=s.id;
       if(r.queue)r.queue=r.queue.map(x=>x===o?s.id:x);
       return push(r);
@@ -108,14 +111,20 @@ io.on('connection',s=>{
     else if(r.phase==='night'){
       if(me.role==='villager'||(me.role==='wolf'&&t.role==='wolf')||((me.role==='seer'||me.role==='hunter')&&t===me))return;
       if(me.role==='hunter'){me.mark=id;me.info='إذا متّ تدّي معاك '+t.name}
+      if(me.role==='guard'&&me.last===id)return s.emit('err','ما تقدرش تحمي نفس اللاعب ليلتين');
       me.target=id;if(me.role==='seer')me.info=t.name+(t.role==='wolf'?' ذيب!':' ماشي ذيب.');
       if(alive(r).filter(p=>p.role!=='villager').every(p=>p.target))return next(r);
     }else return;
     push(r);
   });
+  let lastReact=0;
+  s.on('react',e=>{
+    if(!me||!['😂','😱','🤔','👏','🐺'].includes(e)||Date.now()-lastReact<1500||(r.phase!=='lobby'&&r.phase!=='end'&&(!me.alive||r.phase==='night')))return;
+    lastReact=Date.now();list(r).forEach(p=>io.to(p.id).emit('react',{id:s.id,e}));
+  });
   let lastChat=0;
   s.on('chat',text=>{
-    const m=String(text||'').trim().slice(0,150);if(!me||!m||Date.now()-lastChat<700)return;
+    const m=(typeof text==='string'?text:'').trim().slice(0,150);if(!me||!m||Date.now()-lastChat<700)return;
     const to=list(r).filter(p=>p!==me&&canSend(r,me,p));
     const ok=['lobby','end'].includes(r.phase)||(me.alive&&(to.length||r.phase==='discuss'));
     if(!ok)return s.emit('err','ما تقدرش تهدر دروك');
