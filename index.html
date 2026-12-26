@@ -60,10 +60,10 @@ html{background:#070b1f}canvas#bg{position:fixed;inset:0;width:100%;height:100%;
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap">
 <div id="banner"></div><div id="card" hidden><div></div></div><div id="intro"><div><h2>DZ<br>LOUP GAROU</h2><p>الدشرة راقدة... والذياب فايقين 🐺</p></div><div><button id="go">▶ ادخل للدشرة</button><br><br><button id="q"></button></div></div><button id="back" hidden>↩ ارجع للعبة</button><main><h1>DZ Loup Garou</h1>
-<section id="login"><input id="name" placeholder="اسمك" maxlength="16"><input id="code" placeholder="رمز الغرفة (نفس الرمز لأصدقائك)" maxlength="8"><button id="join">دخول وتشغيل المايك</button></section>
+<section id="login"><input id="name" placeholder="اسمك" maxlength="16"><input id="code" placeholder="رمز الغرفة (نفس الرمز لأصدقائك)" maxlength="8"><button id="quick">⚡ العب الآن</button> <button id="make">🏠 أنشئ غرفة</button> <button id="join">🔑 ادخل بالرمز</button></section>
 <section id="game" hidden><div id="me"></div><div id="ghost" hidden>👻 راك ميت: تسمع نقاش النهار وما تهدرش</div><b id="head"></b><div id="bar"><i></i></div><p id="hint"></p><div id="players"></div>
 <button id="invite">➕ اعرض صحابك</button> <button id="start">ابدأ اللعبة</button> <button id="done">أنهيت كلامي</button> <button id="reveal"></button>
-<button id="voice">🔊 الراوي شغّال</button> <button id="see">👁️ شوف الدشرة</button> <button id="amb">🎵 الأجواء</button> <button id="mute">🎙️ المايك شغّال</button><div id="reacts"></div><div id="log"></div><div id="chat" aria-live="polite"></div><div id="say"><input id="msg" maxlength="150" placeholder="اكتب رسالة"><button id="send">ابعث</button></div></section>
+<button id="voice">🔊 الراوي شغّال</button> <button id="leave">🚪 اخرج</button> <button id="see">👁️ شوف الدشرة</button> <button id="amb">🎵 الأجواء</button> <button id="mute">🎙️ المايك شغّال</button><div id="reacts"></div><div id="log"></div><div id="chat" aria-live="polite"></div><div id="say"><input id="msg" maxlength="150" placeholder="اكتب رسالة"><button id="send">ابعث</button></div></section>
 <p id="err" role="alert"></p><button id="full">⛶ ملء الشاشة</button><details><summary>📜 كيفاش تلعب</summary><p>الذيب يقتل في الليل، الشوّافة تكشف لاعب، العسّاس يحمي لاعب، الصيّاد (من 6 لاعبين) يختار واحد يدّيه معاه إذا مات، ولد الدشرة يناقش ويصوّت.</p></details>
 <div class="ad"><!-- ضع هنا كود إعلان AdSense الخاص بك -->مساحة إعلانية</div></main>
 <script src="/socket.io/socket.io.js"></script>
@@ -72,9 +72,11 @@ html{background:#070b1f}canvas#bg{position:fixed;inset:0;width:100%;height:100%;
 const $=i=>document.getElementById(i),io_=io(),peers={};let mic,st,end=0,ICE=[{urls:'stun:stun.l.google.com:19302'}];fetch('/ice').then(r=>r.json()).then(x=>ICE=x).catch(()=>{});
 let token;try{token=localStorage.dz}catch{}
 if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16)).join('');try{localStorage.dz=token}catch{}}
-$('join').onclick=async()=>{
+let mode='';
+$('quick').onclick=()=>{mode='quick';$('join').click()};$('make').onclick=()=>{mode='create';$('join').click()};
+$('join').onclick=async()=>{const m=mode;mode='';
   try{mic=mic||(await navigator.mediaDevices.getUserMedia({audio:true})).getAudioTracks()[0]}catch{$('err').textContent='لم يعمل المايك، يمكنك اللعب بدونه'}
-  io_.emit('join',{name:$('name').value,code:$('code').value,token});
+  io_.emit('join',{name:$('name').value,code:$('code').value,token,mode:m});
 };
 function peer(id){
   if(peers[id])return peers[id];
@@ -197,6 +199,7 @@ io_.on('state',s=>{
   if(died&&s.phase!=='end'){[90,70,50].forEach((f,i)=>note(f,i*.35,.6,'sine',.4));cine(died.id,3500)}
   if(s.phase!==ph){ph=s.phase;if(ph==='end')[523,659,784,1046].forEach((f,i)=>note(f,i*.18,.5))}
 });
+$('leave').onclick=()=>{io_.emit('leave');st=null;setTimeout(()=>location.href='/',200)};
 for(const k of['start','done','reveal'])$(k).onclick=()=>io_.emit(k);
 setInterval(()=>st&&render(),500);
 </script>

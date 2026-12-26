@@ -1,12 +1,14 @@
 const express=require('express'),fs=require('fs'),crypto=require('crypto');
-const app=express(),http=require('http').createServer(app),io=require('socket.io')(http);
+const app=express(),http=require('http').createServer(app),io=require('socket.io')(http,{maxHttpBufferSize:1e5});
+const MAX=+process.env.MAX_PLAYERS||300;
 app.get('/manifest.json',(q,res)=>res.json({name:'DZ Loup Garou',short_name:'Loup DZ',start_url:'/',display:'standalone',orientation:'portrait',background_color:'#070b1f',theme_color:'#070b1f',icons:[{src:'/icon.svg',sizes:'any',type:'image/svg+xml'}]}));
 app.get('/icon.svg',(q,res)=>res.type('svg').send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#14213d"/><text x="50" y="68" font-size="54" text-anchor="middle">🐺</text></svg>'));
 app.get('/ice',(q,res)=>{const ice=[{urls:'stun:stun.l.google.com:19302'}],e=process.env;
   if(e.TURN_URL)ice.push({urls:e.TURN_URL.split(','),username:e.TURN_USER,credential:e.TURN_PASS});res.json(ice)});
 app.get('/',(q,res)=>res.sendFile(__dirname+'/index.html'));
 let coins={};try{coins=JSON.parse(fs.readFileSync('coins.json'))}catch{}
-const save=()=>fs.writeFileSync('coins.json',JSON.stringify(coins));
+let saving;const save=()=>{saving=saving||setTimeout(()=>{saving=null;
+  fs.writeFile('coins.json',JSON.stringify(coins),()=>{});fs.writeFile('stats.json',JSON.stringify(stats),()=>{})},2000)};
 let stats={};try{stats=JSON.parse(fs.readFileSync('stats.json'))}catch{}
 const rooms={},COST=50,T={night:60,discuss:60,speech:60,vote:45};
 const AR={wolf:'الذيب',seer:'الشوّافة',guard:'العسّاس',villager:'ولد الدشرة',hunter:'الصيّاد'};
@@ -57,10 +59,14 @@ function ended(r){
   say(r,w?'فازت الذئاب!':'فازت القرية!');
   list(r).forEach(p=>coins[p.token]=(coins[p.token]||0)+10+((p.role==='wolf')===!!w?20:0));
   list(r).forEach(p=>{const t=stats[p.token]=stats[p.token]||{g:0,w:0};t.g++;if((p.role==='wolf')===!!w)t.w++});
-  fs.writeFileSync('stats.json',JSON.stringify(stats));
-  save();go(r,'end',0);return true;
+  save();go(r,'end',20);return true;
+}
+function toLobby(r){
+  list(r).forEach(p=>Object.assign(p,{alive:true,role:null,info:'',revealed:false,byWolves:false,mark:null,last:null}));
+  r.speaker=null;r.log=['تقدرو تزيدو لاعبين وتعاودو تلعبو'];go(r,'lobby',0);
 }
 function next(r){
+  if(r.phase==='end')return toLobby(r);
   if(r.phase==='night'){
     const a=alive(r),picks=a.filter(p=>p.role==='wolf').map(p=>p.target).filter(Boolean),
       n=x=>picks.filter(y=>y===x).length,best=picks.filter(x=>n(x)===Math.max(...picks.map(n))),
@@ -87,9 +93,16 @@ io.on('connection',s=>{
   let r,me;
   s.on('join',d=>{
     if(me||!d||![d.name,d.code,d.token].every(x=>typeof x==='string'))return;
-    const name=String(d.name||'').trim().slice(0,16),code=String(d.code||'').trim().toUpperCase().slice(0,8),token=String(d.token||'').slice(0,64);
+    const name=String(d.name||'').trim().slice(0,16),code0=String(d.code||'').trim().toUpperCase().slice(0,8),token=String(d.token||'').slice(0,64);
+    let code=code0;
+    if(d.mode==='quick')code=Object.values(rooms).find(x=>x.pub&&x.phase==='lobby'&&list(x).length<20)?.code;
+    const fresh=d.mode==='create'||(d.mode==='quick'&&!code);
+    if(fresh)do code=crypto.randomBytes(3).toString('hex').toUpperCase();while(rooms['r:'+code]);
     if(!name||!code||!token)return s.emit('err','اكتب اسمك ورمز الغرفة');
-    const k='r:'+code;r=rooms[k]||(rooms[k]={code,players:{},phase:'lobby',until:0,log:[],host:s.id});
+    const k='r:'+code;
+    if(io.engine.clientsCount>MAX&&!rooms[k]?.players)return s.emit('err','السيرفر عامر دروك، عاود من بعد');
+    r=rooms[k]||(rooms[k]={code,players:{},phase:'lobby',until:0,log:[],host:s.id,pub:d.mode==='quick'});
+    if(r.phase==='end')toLobby(r);
     const old=list(r).find(p=>p.off&&p.token===token);
     if(old){
       const o=old.id;clearTimeout(old.timer);old.off=false;delete r.players[o];
@@ -105,6 +118,7 @@ io.on('connection',s=>{
     s.emit('peers',list(r).map(p=>p.id));
     me=r.players[s.id]={id:s.id,name,token,alive:true,info:''};push(r);
   });
+  s.on('leave',()=>{if(!me)return;s.broadcast.emit('left',s.id);const p=me;me=null;remove(r,p)});
   s.on('signal',d=>{if(me&&d&&r.players[d.to])io.to(d.to).emit('signal',{from:s.id,data:d.data})});
   s.on('start',()=>{if(me&&r.host===s.id&&['lobby','end'].includes(r.phase)&&list(r).length>=5)start(r)});
   s.on('act',id=>{
