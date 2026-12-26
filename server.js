@@ -3,8 +3,8 @@ const app=express(),http=require('http').createServer(app),io=require('socket.io
 app.get('/',(q,res)=>res.sendFile(__dirname+'/index.html'));
 let coins={};try{coins=JSON.parse(fs.readFileSync('coins.json'))}catch{}
 const save=()=>fs.writeFileSync('coins.json',JSON.stringify(coins));
-const rooms={},COST=50,T={night:60,discuss:300,speech:60,vote:45};
-const AR={wolf:'ذئب',seer:'العرّافة',guard:'الحارس',villager:'قروي'};
+const rooms={},COST=50,T={night:60,discuss:60,speech:60,vote:45};
+const AR={wolf:'الذيب',seer:'الشوّافة',guard:'العسّاس',villager:'ولد الدشرة'};
 const list=r=>Object.values(r.players),alive=r=>list(r).filter(p=>p.alive);
 const say=(r,m)=>r.log.push(m);
 function canSend(r,a,b){ // هل يسمع b صوت a؟
@@ -54,7 +54,7 @@ function next(r){
     const saved=a.find(p=>p.role==='guard')?.target,dead=r.players[v];
     if(dead&&v!==saved){dead.alive=false;dead.byWolves=true;say(r,'طلع الصباح: الذئاب قتلت '+dead.name)}
     else say(r,'طلع الصباح: لم يمت أحد.');
-    if(!ended(r)){say(r,'النقاش مفتوح لمدة 5 دقائق.');go(r,'discuss',T.discuss)}
+    if(!ended(r)){say(r,'النقاش مفتوح لمدة دقيقة.');go(r,'discuss',T.discuss)}
   }else if(r.phase==='discuss'){r.queue=alive(r).map(p=>p.id);speech(r)}
   else if(r.phase==='speech')speech(r);
   else if(r.phase==='vote'){
@@ -87,7 +87,7 @@ io.on('connection',s=>{
     if(r.phase==='vote'){if(t===me)return;me.target=id;if(alive(r).every(p=>p.target))return next(r)}
     else if(r.phase==='night'){
       if(me.role==='villager'||(me.role==='wolf'&&t.role==='wolf')||(me.role==='seer'&&t===me))return;
-      me.target=id;if(me.role==='seer')me.info=t.name+(t.role==='wolf'?' ذئب!':' ليس ذئبًا.');
+      me.target=id;if(me.role==='seer')me.info=t.name+(t.role==='wolf'?' ذيب!':' ماشي ذيب.');
       if(alive(r).filter(p=>p.role!=='villager').every(p=>p.target))return next(r);
     }else return;
     push(r);

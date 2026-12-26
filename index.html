@@ -12,11 +12,21 @@ input{width:100%;margin-bottom:8px}button{background:var(--moon);color:#14213d;c
 #players button{background:var(--card);color:var(--ink)}#players .dead{opacity:.4}#players .spk{outline:3px solid var(--moon)}
 #players .wolf{background:var(--red)}[hidden]{display:none!important}
 .ad{min-height:90px;border:1px dashed #8894;display:grid;place-items:center;margin-top:16px;font-size:13px}
+body{background:radial-gradient(circle at 15% 8%,#fff3c4 0 34px,#f4c95d55 36px,transparent 90px),linear-gradient(#070b1f,#1b2a55 60%,#0d1f1a);background-attachment:fixed;min-height:100vh}
+body.day{background:radial-gradient(circle at 80% 8%,#fff 0 30px,#ffd36688 34px,transparent 110px),linear-gradient(#2a6f97,#c97b4a 70%,#4a3222);background-attachment:fixed}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(#fff 1px,transparent 1.5px) 0 0/90px 110px;animation:tw 3s infinite alternate}body.day::before{display:none}
+h1{text-shadow:0 0 18px #f4c95d99}button{transition:transform .15s;font-weight:bold}button:active{transform:scale(.93)}
+#players button{animation:in .4s;border:1px solid #fff3;min-height:64px}#players .spk{animation:glow 1s infinite alternate}
+#banner{position:fixed;inset:0;display:grid;place-items:center;background:#000c;font-size:2.4rem;color:var(--moon);pointer-events:none;opacity:0;z-index:9}
+#banner.show{animation:ban 2.2s}
+@keyframes tw{from{opacity:.25}to{opacity:.8}}@keyframes in{from{opacity:0;transform:translateY(12px)}}
+@keyframes glow{from{box-shadow:0 0 4px var(--moon)}to{box-shadow:0 0 22px var(--moon)}}
+@keyframes ban{15%,75%{opacity:1}}
 </style>
-<main><h1>DZ Loup Garou</h1>
+<div id="banner"></div><main><h1>DZ Loup Garou</h1>
 <section id="login"><input id="name" placeholder="اسمك" maxlength="16"><input id="code" placeholder="رمز الغرفة (نفس الرمز لأصدقائك)" maxlength="8"><button id="join">دخول وتشغيل المايك</button></section>
 <section id="game" hidden><b id="head"></b><p id="hint"></p><div id="players"></div>
-<button id="start">ابدأ اللعبة</button> <button id="done">أنهيت كلامي</button> <button id="reveal"></button>
+<button id="invite">➕ اعرض صحابك</button> <button id="start">ابدأ اللعبة</button> <button id="done">أنهيت كلامي</button> <button id="reveal"></button>
 <div id="log"></div></section>
 <p id="err" role="alert"></p>
 <div class="ad"><!-- ضع هنا كود إعلان AdSense الخاص بك -->مساحة إعلانية</div></main>
@@ -57,15 +67,32 @@ function render(){
   const left=Math.ceil(Math.max(0,end-Date.now())/1000);
   $('head').textContent=`${names[phase]} ${left?Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):''} | ${me.role||''} | العملات: ${st.coins}`;
 }
+let last='',ac;
+$('code').value=(new URLSearchParams(location.search).get('room')||'').slice(0,8);
+addEventListener('click',()=>{ac=ac||new AudioContext()});
+function howl(a,b){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+  o.frequency.setValueAtTime(a,t);o.frequency.exponentialRampToValueAtTime(b,t+1.2);
+  g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(.2,t+.3);g.gain.exponentialRampToValueAtTime(.001,t+1.4);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+1.5)}
+$('invite').onclick=async()=>{const url=location.origin+'/?room='+encodeURIComponent(st.code);
+  try{if(navigator.share)await navigator.share({title:'DZ Loup Garou',text:'أرواح تلعب معايا',url});
+  else{await navigator.clipboard.writeText(url);$('err').textContent='تنسخ الرابط'}}catch{$('err').textContent=url}};
+io_.on('state',()=>{
+  if(st.phase===last)return;last=st.phase;
+  const m={night:'🌙 طاح الليل',discuss:'☀️ صبح الحال',speech:'🎤 دافع على روحك',vote:'🗳️ صوّتو',end:'🏆 خلاص اللعب'}[last];
+  if(!m)return;const b=$('banner');b.textContent=m;b.classList.remove('show');void b.offsetWidth;b.classList.add('show');
+  last==='night'?howl(300,620):howl(520,780);navigator.vibrate?.(200);
+});
 io_.on('state',()=>{
   const{me,phase}=st,act=me.alive&&!me.acted&&(phase==='vote'||(phase==='night'&&(me.wolf||me.seer||me.guard)));
   $('hint').textContent=!me.alive&&phase!=='end'?'أنت ميت: تسمع ولا تتكلم.':phase==='lobby'?`الغرفة ${st.code}: ${st.players.length}/20 (أقل عدد 5)`:
     act?(phase==='vote'?'اختر من تعدمه':me.wolf?'اختر الضحية':me.seer?'اكشف لاعبًا':'احمِ لاعبًا'):me.info||'';
   $('players').replaceChildren(...st.players.map(p=>{const b=document.createElement('button');
     b.textContent=p.name+(p.role?' ('+p.role+')':'')+(p.alive?'':' 💀');
-    b.className=[p.alive?'':'dead',p.id===st.speaker?'spk':'',p.role==='ذئب'?'wolf':''].join(' ');
+    b.className=[p.alive?'':'dead',p.id===st.speaker?'spk':'',p.role==='الذيب'?'wolf':''].join(' ');
     b.disabled=!act||!p.alive;b.onclick=()=>io_.emit('act',p.id);return b}));
   $('log').replaceChildren(...st.log.map(t=>Object.assign(document.createElement('div'),{textContent:t})));
+  $('invite').hidden=phase!=='lobby';
   $('start').hidden=!(st.host===me.id&&['lobby','end'].includes(phase));
   $('done').hidden=!(phase==='speech'&&st.speaker===me.id);
   $('reveal').hidden=!me.canReveal;$('reveal').textContent=`اكشف الذئاب (${st.cost} عملة)`;
