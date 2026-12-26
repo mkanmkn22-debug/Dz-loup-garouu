@@ -2,6 +2,8 @@ const express=require('express'),fs=require('fs'),crypto=require('crypto');
 const app=express(),http=require('http').createServer(app),io=require('socket.io')(http);
 app.get('/manifest.json',(q,res)=>res.json({name:'DZ Loup Garou',short_name:'Loup DZ',start_url:'/',display:'standalone',orientation:'portrait',background_color:'#070b1f',theme_color:'#070b1f',icons:[{src:'/icon.svg',sizes:'any',type:'image/svg+xml'}]}));
 app.get('/icon.svg',(q,res)=>res.type('svg').send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#14213d"/><text x="50" y="68" font-size="54" text-anchor="middle">🐺</text></svg>'));
+app.get('/ice',(q,res)=>{const ice=[{urls:'stun:stun.l.google.com:19302'}],e=process.env;
+  if(e.TURN_URL)ice.push({urls:e.TURN_URL.split(','),username:e.TURN_USER,credential:e.TURN_PASS});res.json(ice)});
 app.get('/',(q,res)=>res.sendFile(__dirname+'/index.html'));
 let coins={};try{coins=JSON.parse(fs.readFileSync('coins.json'))}catch{}
 const save=()=>fs.writeFileSync('coins.json',JSON.stringify(coins));
