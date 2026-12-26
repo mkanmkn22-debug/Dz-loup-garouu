@@ -22,13 +22,20 @@ h1{text-shadow:0 0 18px #f4c95d99}button{transition:transform .15s;font-weight:b
 @keyframes tw{from{opacity:.25}to{opacity:.8}}@keyframes in{from{opacity:0;transform:translateY(12px)}}
 @keyframes glow{from{box-shadow:0 0 4px var(--moon)}to{box-shadow:0 0 22px var(--moon)}}
 @keyframes ban{15%,75%{opacity:1}}
+#bar{height:6px;background:#fff2;border-radius:3px;margin:8px 0}#bar i{display:block;height:100%;background:var(--moon);border-radius:3px;transition:width .5s linear}
+#players button{border-radius:16px;white-space:pre-line;box-shadow:0 4px 12px #0006}
+#log,#chat{background:#0005;border-radius:12px;padding:8px 12px;margin-top:10px}#chat{height:150px;overflow-y:auto}
+#say{display:flex;gap:6px;margin-top:6px}#say input{margin:0}
+#card{position:fixed;inset:0;background:#000d;display:grid;place-items:center;z-index:10;text-align:center}
+#card div{background:linear-gradient(160deg,#2b4174,#0d1530);border:3px solid var(--moon);border-radius:20px;padding:30px;width:240px;white-space:pre-line;font-size:1.3rem;animation:flip .8s}
+@keyframes flip{from{transform:rotateY(180deg) scale(.5)}}
 </style>
-<div id="banner"></div><main><h1>DZ Loup Garou</h1>
+<div id="banner"></div><div id="card" hidden><div></div></div><main><h1>DZ Loup Garou</h1>
 <section id="login"><input id="name" placeholder="اسمك" maxlength="16"><input id="code" placeholder="رمز الغرفة (نفس الرمز لأصدقائك)" maxlength="8"><button id="join">دخول وتشغيل المايك</button></section>
-<section id="game" hidden><b id="head"></b><p id="hint"></p><div id="players"></div>
+<section id="game" hidden><b id="head"></b><div id="bar"><i></i></div><p id="hint"></p><div id="players"></div>
 <button id="invite">➕ اعرض صحابك</button> <button id="start">ابدأ اللعبة</button> <button id="done">أنهيت كلامي</button> <button id="reveal"></button>
-<div id="log"></div></section>
-<p id="err" role="alert"></p>
+<button id="mute">🎙️ المايك شغّال</button><div id="log"></div><div id="chat" aria-live="polite"></div><div id="say"><input id="msg" maxlength="150" placeholder="اكتب رسالة"><button id="send">ابعث</button></div></section>
+<p id="err" role="alert"></p><details><summary>📜 كيفاش تلعب</summary><p>الذيب يقتل في الليل، الشوّافة تكشف لاعب، العسّاس يحمي لاعب، الصيّاد (من 6 لاعبين) يختار واحد يدّيه معاه إذا مات، ولد الدشرة يناقش ويصوّت.</p></details>
 <div class="ad"><!-- ضع هنا كود إعلان AdSense الخاص بك -->مساحة إعلانية</div></main>
 <script src="/socket.io/socket.io.js"></script>
 <script>
@@ -65,7 +72,8 @@ function render(){
   const{me,phase}=st;document.body.className=['discuss','speech','vote'].includes(phase)?'day':'';
   const names={lobby:'غرفة الانتظار',night:'الليل',discuss:'النقاش',speech:'الدفاع',vote:'التصويت',end:'انتهت اللعبة'};
   const left=Math.ceil(Math.max(0,end-Date.now())/1000);
-  $('head').textContent=`${names[phase]} ${left?Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):''} | ${me.role||''} | العملات: ${st.coins}`;
+  $('head').textContent=`${names[phase]} ${left?Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):''} | ${me.role||''} | 🪙 ${st.coins}`;
+  $('bar').firstChild.style.width=st.total?Math.min(100,(end-Date.now())/st.total*100)+'%':'0';
 }
 let last='',ac;
 $('code').value=(new URLSearchParams(location.search).get('room')||'').slice(0,8);
@@ -84,11 +92,11 @@ io_.on('state',()=>{
   last==='night'?howl(300,620):howl(520,780);navigator.vibrate?.(200);
 });
 io_.on('state',()=>{
-  const{me,phase}=st,act=me.alive&&!me.acted&&(phase==='vote'||(phase==='night'&&(me.wolf||me.seer||me.guard)));
+  const{me,phase}=st,act=me.alive&&!me.acted&&(phase==='vote'||(phase==='night'&&(me.wolf||me.seer||me.guard||me.hunter)));
   $('hint').textContent=!me.alive&&phase!=='end'?'أنت ميت: تسمع ولا تتكلم.':phase==='lobby'?`الغرفة ${st.code}: ${st.players.length}/20 (أقل عدد 5)`:
-    act?(phase==='vote'?'اختر من تعدمه':me.wolf?'اختر الضحية':me.seer?'اكشف لاعبًا':'احمِ لاعبًا'):me.info||'';
+    act?(phase==='vote'?'اختر من تعدمه':me.wolf?'اختر الضحية':me.seer?'اكشف لاعبًا':me.hunter?'شكون تدّي معاك؟':'احمِ لاعبًا'):me.info||'';
   $('players').replaceChildren(...st.players.map(p=>{const b=document.createElement('button');
-    b.textContent=p.name+(p.role?' ('+p.role+')':'')+(p.alive?'':' 💀');
+    b.textContent=(p.alive?'🧑🧔👩👳🧕👱👴👵'.match(/./gu)[[...p.name].reduce((a,c)=>a+c.codePointAt(0),0)%8]:'🪦')+'\n'+p.name+(p.role?' ('+p.role+')':'');
     b.className=[p.alive?'':'dead',p.id===st.speaker?'spk':'',p.role==='الذيب'?'wolf':''].join(' ');
     b.disabled=!act||!p.alive;b.onclick=()=>io_.emit('act',p.id);return b}));
   $('log').replaceChildren(...st.log.map(t=>Object.assign(document.createElement('div'),{textContent:t})));
@@ -97,6 +105,19 @@ io_.on('state',()=>{
   $('done').hidden=!(phase==='speech'&&st.speaker===me.id);
   $('reveal').hidden=!me.canReveal;$('reveal').textContent=`اكشف الذئاب (${st.cost} عملة)`;
 });
+const INFO={'الذيب':'🐺\nاقتل أهل الدشرة وما تنكشفش','الشوّافة':'🔮\nكل ليلة اكشف واحد','العسّاس':'🛡️\nكل ليلة احمي واحد','الصيّاد':'🏹\nإذا متّ تدّي واحد معاك','ولد الدشرة':'🏡\nلقى الذياب وصوّت عليهم'};
+let shown=false;
+io_.on('state',s=>{
+  if(s.phase==='lobby'||s.phase==='end'){shown=false;$('card').hidden=true;return}
+  if(shown)return;shown=true;$('card').firstChild.textContent=s.me.role+' '+INFO[s.me.role]+'\n\nاضغط باش تخبّيها';$('card').hidden=false;
+  navigator.wakeLock?.request('screen').catch(()=>{});
+});
+$('card').onclick=()=>$('card').hidden=true;
+$('mute').onclick=()=>{if(!mic)return;mic.enabled=!mic.enabled;$('mute').textContent=mic.enabled?'🎙️ المايك شغّال':'🔇 المايك مطفي'};
+const send=()=>{if($('msg').value.trim()){io_.emit('chat',$('msg').value);$('msg').value=''}};
+$('send').onclick=send;$('msg').onkeydown=e=>e.key==='Enter'&&send();
+io_.on('chat',m=>{const d=document.createElement('div');d.textContent=m.name+': '+m.text;$('chat').append(d);
+  while($('chat').children.length>50)$('chat').firstChild.remove();$('chat').scrollTop=1e6});
 for(const k of['start','done','reveal'])$(k).onclick=()=>io_.emit(k);
 setInterval(()=>st&&render(),500);
 </script></html>

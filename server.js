@@ -4,7 +4,7 @@ app.get('/',(q,res)=>res.sendFile(__dirname+'/index.html'));
 let coins={};try{coins=JSON.parse(fs.readFileSync('coins.json'))}catch{}
 const save=()=>fs.writeFileSync('coins.json',JSON.stringify(coins));
 const rooms={},COST=50,T={night:60,discuss:60,speech:60,vote:45};
-const AR={wolf:'الذيب',seer:'الشوّافة',guard:'العسّاس',villager:'ولد الدشرة'};
+const AR={wolf:'الذيب',seer:'الشوّافة',guard:'العسّاس',villager:'ولد الدشرة',hunter:'الصيّاد'};
 const list=r=>Object.values(r.players),alive=r=>list(r).filter(p=>p.alive);
 const say=(r,m)=>r.log.push(m);
 function canSend(r,a,b){ // هل يسمع b صوت a؟
@@ -18,9 +18,9 @@ function push(r){
   const over=r.phase==='end';
   for(const me of list(r)){
     const sendTo=list(r).filter(p=>p!==me&&canSend(r,me,p)).map(p=>p.id);
-    io.to(me.id).emit('state',{code:r.code,phase:r.phase,left:Math.max(0,r.until-Date.now()),speaker:r.speaker,host:r.host,
+    io.to(me.id).emit('state',{code:r.code,phase:r.phase,left:Math.max(0,r.until-Date.now()),total:(T[r.phase]||0)*1000,speaker:r.speaker,host:r.host,
       log:r.log.slice(-8),coins:coins[me.token]||0,cost:COST,sendTo,
-      me:{id:me.id,role:AR[me.role],wolf:me.role==='wolf',seer:me.role==='seer',guard:me.role==='guard',alive:me.alive,
+      me:{id:me.id,role:AR[me.role],wolf:me.role==='wolf',seer:me.role==='seer',guard:me.role==='guard',hunter:me.role==='hunter',alive:me.alive,
         acted:me.target!=null,info:me.info,canReveal:!me.alive&&me.byWolves&&!me.revealed&&!over},
       players:list(r).map(p=>({id:p.id,name:p.name,alive:p.alive,
         role:over||(p.role==='wolf'&&(me.role==='wolf'||me.revealed))?AR[p.role]:''}))});
@@ -35,13 +35,18 @@ function go(r,phase,sec){
 function start(r){
   const ps=list(r).sort(()=>crypto.randomInt(3)-1),w=Math.max(1,Math.floor(ps.length/4));
   for(let i=ps.length-1;i>0;i--){const j=crypto.randomInt(i+1);[ps[i],ps[j]]=[ps[j],ps[i]]}
-  ps.forEach((p,i)=>Object.assign(p,{role:i<w?'wolf':i===w?'seer':i===w+1?'guard':'villager',alive:true,byWolves:false,revealed:false,info:''}));
+  ps.forEach((p,i)=>Object.assign(p,{role:i<w?'wolf':i===w?'seer':i===w+1?'guard':i===w+2&&ps.length>=6?'hunter':'villager',alive:true,byWolves:false,revealed:false,info:'',mark:null}));
   r.log=['بدأت اللعبة. عدد الذئاب: '+w];night(r);
 }
 function night(r){say(r,'حلّ الليل، القرية تنام والذئاب تستيقظ.');r.speaker=null;go(r,'night',T.night)}
 function top(votes){const c={};votes.filter(Boolean).forEach(v=>c[v]=(c[v]||0)+1);
   const s=Object.entries(c).sort((a,b)=>b[1]-a[1]);return s.length&&(!s[1]||s[0][1]>s[1][1])?s[0][0]:null}
+function hunt(r){
+  for(const h of list(r)){const t=r.players[h.mark];
+    if(h.role==='hunter'&&!h.alive&&t?.alive){t.alive=false;h.mark=null;say(r,'الصيّاد دّا معاه '+t.name)}}
+}
 function ended(r){
+  hunt(r);
   const w=alive(r).filter(p=>p.role==='wolf').length,v=alive(r).length-w;
   if(w&&w<v)return false;
   say(r,w?'فازت الذئاب!':'فازت القرية!');
@@ -86,11 +91,20 @@ io.on('connection',s=>{
     const t=me&&r.players[id];if(!t||!me.alive||!t.alive||me.target)return;
     if(r.phase==='vote'){if(t===me)return;me.target=id;if(alive(r).every(p=>p.target))return next(r)}
     else if(r.phase==='night'){
-      if(me.role==='villager'||(me.role==='wolf'&&t.role==='wolf')||(me.role==='seer'&&t===me))return;
+      if(me.role==='villager'||(me.role==='wolf'&&t.role==='wolf')||((me.role==='seer'||me.role==='hunter')&&t===me))return;
+      if(me.role==='hunter'){me.mark=id;me.info='إذا متّ تدّي معاك '+t.name}
       me.target=id;if(me.role==='seer')me.info=t.name+(t.role==='wolf'?' ذيب!':' ماشي ذيب.');
       if(alive(r).filter(p=>p.role!=='villager').every(p=>p.target))return next(r);
     }else return;
     push(r);
+  });
+  let lastChat=0;
+  s.on('chat',text=>{
+    const m=String(text||'').trim().slice(0,150);if(!me||!m||Date.now()-lastChat<700)return;
+    const to=list(r).filter(p=>p!==me&&canSend(r,me,p));
+    const ok=['lobby','end'].includes(r.phase)||(me.alive&&(to.length||r.phase==='discuss'));
+    if(!ok)return s.emit('err','ما تقدرش تهدر دروك');
+    lastChat=Date.now();[...to,me].forEach(p=>io.to(p.id).emit('chat',{name:me.name,text:m}));
   });
   s.on('done',()=>{if(me&&r.phase==='speech'&&r.speaker===s.id)next(r)});
   s.on('reveal',()=>{
