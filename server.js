@@ -1,0 +1,110 @@
+const express=require('express'),fs=require('fs'),crypto=require('crypto');
+const app=express(),http=require('http').createServer(app),io=require('socket.io')(http);
+app.get('/',(q,res)=>res.sendFile(__dirname+'/index.html'));
+let coins={};try{coins=JSON.parse(fs.readFileSync('coins.json'))}catch{}
+const save=()=>fs.writeFileSync('coins.json',JSON.stringify(coins));
+const rooms={},COST=50,T={night:60,discuss:300,speech:60,vote:45};
+const AR={wolf:'ذئب',seer:'العرّافة',guard:'الحارس',villager:'قروي'};
+const list=r=>Object.values(r.players),alive=r=>list(r).filter(p=>p.alive);
+const say=(r,m)=>r.log.push(m);
+function canSend(r,a,b){ // هل يسمع b صوت a؟
+  if(r.phase==='lobby'||r.phase==='end')return true;
+  if(!a.alive)return false;
+  if(r.phase==='night')return a.role==='wolf'&&b.role==='wolf'&&b.alive;
+  if(r.phase==='discuss')return true;
+  return r.phase==='speech'&&r.speaker===a.id;
+}
+function push(r){
+  const over=r.phase==='end';
+  for(const me of list(r)){
+    const sendTo=list(r).filter(p=>p!==me&&canSend(r,me,p)).map(p=>p.id);
+    io.to(me.id).emit('state',{code:r.code,phase:r.phase,left:Math.max(0,r.until-Date.now()),speaker:r.speaker,host:r.host,
+      log:r.log.slice(-8),coins:coins[me.token]||0,cost:COST,sendTo,
+      me:{id:me.id,role:AR[me.role],wolf:me.role==='wolf',seer:me.role==='seer',guard:me.role==='guard',alive:me.alive,
+        acted:me.target!=null,info:me.info,canReveal:!me.alive&&me.byWolves&&!me.revealed&&!over},
+      players:list(r).map(p=>({id:p.id,name:p.name,alive:p.alive,
+        role:over||(p.role==='wolf'&&(me.role==='wolf'||me.revealed))?AR[p.role]:''}))});
+  }
+}
+function go(r,phase,sec){
+  clearTimeout(r.timer);r.phase=phase;r.until=Date.now()+sec*1000;
+  list(r).forEach(p=>p.target=null);
+  if(sec)r.timer=setTimeout(()=>next(r),sec*1000);
+  push(r);
+}
+function start(r){
+  const ps=list(r).sort(()=>crypto.randomInt(3)-1),w=Math.max(1,Math.floor(ps.length/4));
+  for(let i=ps.length-1;i>0;i--){const j=crypto.randomInt(i+1);[ps[i],ps[j]]=[ps[j],ps[i]]}
+  ps.forEach((p,i)=>Object.assign(p,{role:i<w?'wolf':i===w?'seer':i===w+1?'guard':'villager',alive:true,byWolves:false,revealed:false,info:''}));
+  r.log=['بدأت اللعبة. عدد الذئاب: '+w];night(r);
+}
+function night(r){say(r,'حلّ الليل، القرية تنام والذئاب تستيقظ.');r.speaker=null;go(r,'night',T.night)}
+function top(votes){const c={};votes.filter(Boolean).forEach(v=>c[v]=(c[v]||0)+1);
+  const s=Object.entries(c).sort((a,b)=>b[1]-a[1]);return s.length&&(!s[1]||s[0][1]>s[1][1])?s[0][0]:null}
+function ended(r){
+  const w=alive(r).filter(p=>p.role==='wolf').length,v=alive(r).length-w;
+  if(w&&w<v)return false;
+  say(r,w?'فازت الذئاب!':'فازت القرية!');
+  list(r).forEach(p=>coins[p.token]=(coins[p.token]||0)+10+((p.role==='wolf')===!!w?20:0));
+  save();go(r,'end',0);return true;
+}
+function next(r){
+  if(r.phase==='night'){
+    const a=alive(r),v=top(a.filter(p=>p.role==='wolf').map(p=>p.target));
+    const saved=a.find(p=>p.role==='guard')?.target,dead=r.players[v];
+    if(dead&&v!==saved){dead.alive=false;dead.byWolves=true;say(r,'طلع الصباح: الذئاب قتلت '+dead.name)}
+    else say(r,'طلع الصباح: لم يمت أحد.');
+    if(!ended(r)){say(r,'النقاش مفتوح لمدة 5 دقائق.');go(r,'discuss',T.discuss)}
+  }else if(r.phase==='discuss'){r.queue=alive(r).map(p=>p.id);speech(r)}
+  else if(r.phase==='speech')speech(r);
+  else if(r.phase==='vote'){
+    const out=r.players[top(alive(r).map(p=>p.target))];
+    if(out){out.alive=false;say(r,'القرية أعدمت '+out.name)}else say(r,'تعادل، لم يُعدم أحد.');
+    if(!ended(r))night(r);
+  }
+}
+function speech(r){
+  let id;while((id=r.queue.shift())&&!r.players[id]?.alive);
+  if(!id){r.speaker=null;say(r,'حان وقت التصويت.');return go(r,'vote',T.vote)}
+  r.speaker=id;say(r,'دور '+r.players[id].name+' للرأي والدفاع.');go(r,'speech',T.speech);
+}
+io.on('connection',s=>{
+  let r,me;
+  s.on('join',d=>{
+    if(me||!d)return;
+    const name=String(d.name||'').trim().slice(0,16),code=String(d.code||'').trim().toUpperCase().slice(0,8),token=String(d.token||'').slice(0,64);
+    if(!name||!code||!token)return s.emit('err','اكتب اسمك ورمز الغرفة');
+    const k='r:'+code;r=rooms[k]||(rooms[k]={code,players:{},phase:'lobby',until:0,log:[],host:s.id});
+    if(r.phase!=='lobby')return s.emit('err','اللعبة جارية في هذه الغرفة');
+    if(list(r).length>=20)return s.emit('err','الغرفة ممتلئة (20 لاعبًا)');
+    s.emit('peers',list(r).map(p=>p.id));
+    me=r.players[s.id]={id:s.id,name,token,alive:true,info:''};push(r);
+  });
+  s.on('signal',d=>{if(me&&d&&r.players[d.to])io.to(d.to).emit('signal',{from:s.id,data:d.data})});
+  s.on('start',()=>{if(me&&r.host===s.id&&['lobby','end'].includes(r.phase)&&list(r).length>=5)start(r)});
+  s.on('act',id=>{
+    const t=me&&r.players[id];if(!t||!me.alive||!t.alive||me.target)return;
+    if(r.phase==='vote'){if(t===me)return;me.target=id;if(alive(r).every(p=>p.target))return next(r)}
+    else if(r.phase==='night'){
+      if(me.role==='villager'||(me.role==='wolf'&&t.role==='wolf')||(me.role==='seer'&&t===me))return;
+      me.target=id;if(me.role==='seer')me.info=t.name+(t.role==='wolf'?' ذئب!':' ليس ذئبًا.');
+      if(alive(r).filter(p=>p.role!=='villager').every(p=>p.target))return next(r);
+    }else return;
+    push(r);
+  });
+  s.on('done',()=>{if(me&&r.phase==='speech'&&r.speaker===s.id)next(r)});
+  s.on('reveal',()=>{
+    if(!me||me.alive||!me.byWolves||me.revealed||r.phase==='end')return;
+    if((coins[me.token]||0)<COST)return s.emit('err','عملاتك لا تكفي');
+    coins[me.token]-=COST;save();me.revealed=true;push(r);
+  });
+  s.on('disconnect',()=>{
+    if(!me)return;const playing=!['lobby','end'].includes(r.phase);
+    say(r,'غادر '+me.name);delete r.players[s.id];s.broadcast.emit('left',s.id);
+    if(!list(r).length){clearTimeout(r.timer);delete rooms['r:'+r.code];return}
+    if(r.host===s.id)r.host=list(r)[0].id;
+    if(playing){if(ended(r))return;if(r.speaker===s.id)return next(r)}
+    push(r);
+  });
+});
+http.listen(process.env.PORT||3000,()=>console.log('http://localhost:'+(process.env.PORT||3000)));

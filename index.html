@@ -1,0 +1,75 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DZ Loup Garou</title>
+<style>
+:root{--bg:#14213d;--card:#1f3158;--ink:#f2efe6;--moon:#f4c95d;--red:#c8374a}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Tahoma,sans-serif;transition:background .5s}
+body.day{--bg:#2c5f7c;--card:#1f4a63}
+main{max-width:560px;margin:auto;padding:16px}
+h1{color:var(--moon);text-align:center;direction:ltr;font-size:2.2rem}
+input,button{font:inherit;padding:10px;border-radius:8px;border:0;box-sizing:border-box}
+input{width:100%;margin-bottom:8px}button{background:var(--moon);color:#14213d;cursor:pointer}
+#players{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:12px 0}
+#players button{background:var(--card);color:var(--ink)}#players .dead{opacity:.4}#players .spk{outline:3px solid var(--moon)}
+#players .wolf{background:var(--red)}[hidden]{display:none!important}
+.ad{min-height:90px;border:1px dashed #8894;display:grid;place-items:center;margin-top:16px;font-size:13px}
+</style>
+<main><h1>DZ Loup Garou</h1>
+<section id="login"><input id="name" placeholder="اسمك" maxlength="16"><input id="code" placeholder="رمز الغرفة (نفس الرمز لأصدقائك)" maxlength="8"><button id="join">دخول وتشغيل المايك</button></section>
+<section id="game" hidden><b id="head"></b><p id="hint"></p><div id="players"></div>
+<button id="start">ابدأ اللعبة</button> <button id="done">أنهيت كلامي</button> <button id="reveal"></button>
+<div id="log"></div></section>
+<p id="err" role="alert"></p>
+<div class="ad"><!-- ضع هنا كود إعلان AdSense الخاص بك -->مساحة إعلانية</div></main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const $=i=>document.getElementById(i),io_=io(),peers={};let mic,st,end=0;
+let token;try{token=localStorage.dz}catch{}
+if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16)).join('');try{localStorage.dz=token}catch{}}
+$('join').onclick=async()=>{
+  try{mic=mic||(await navigator.mediaDevices.getUserMedia({audio:true})).getAudioTracks()[0]}catch{$('err').textContent='لم يعمل المايك، يمكنك اللعب بدونه'}
+  io_.emit('join',{name:$('name').value,code:$('code').value,token});
+};
+function peer(id){
+  if(peers[id])return peers[id];
+  const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]}),p=peers[id]={pc,q:Promise.resolve()};
+  pc.onicecandidate=e=>e.candidate&&io_.emit('signal',{to:id,data:{ice:e.candidate}});
+  pc.ontrack=e=>{p.audio=new Audio();p.audio.srcObject=new MediaStream([e.track]);p.audio.play().catch(()=>{})};
+  return p;
+}
+function route(){for(const[id,p]of Object.entries(peers))p.tx?.sender.replaceTrack(st?.sendTo.includes(id)&&mic?mic:null)}
+io_.on('peers',ids=>ids.forEach(async id=>{
+  const p=peer(id);p.tx=p.pc.addTransceiver('audio',{direction:'sendrecv'});route();
+  await p.pc.setLocalDescription();io_.emit('signal',{to:id,data:{sdp:p.pc.localDescription}});
+}));
+io_.on('signal',({from,data})=>{const p=peer(from);p.q=p.q.then(async()=>{
+  if(data.ice)return p.pc.addIceCandidate(data.ice);
+  await p.pc.setRemoteDescription(data.sdp);
+  if(data.sdp.type==='offer'){p.tx=p.pc.getTransceivers()[0];p.tx.direction='sendrecv';route();
+    await p.pc.setLocalDescription();io_.emit('signal',{to:from,data:{sdp:p.pc.localDescription}})}
+}).catch(console.error)});
+io_.on('left',id=>{peers[id]?.pc.close();delete peers[id]});
+io_.on('err',m=>$('err').textContent=m);
+io_.on('disconnect',()=>$('err').textContent='انقطع الاتصال، أعد تحميل الصفحة');
+io_.on('state',s=>{st=s;end=Date.now()+s.left;$('login').hidden=true;$('game').hidden=false;$('err').textContent='';route();render()});
+function render(){
+  const{me,phase}=st;document.body.className=['discuss','speech','vote'].includes(phase)?'day':'';
+  const names={lobby:'غرفة الانتظار',night:'الليل',discuss:'النقاش',speech:'الدفاع',vote:'التصويت',end:'انتهت اللعبة'};
+  const left=Math.ceil(Math.max(0,end-Date.now())/1000);
+  $('head').textContent=`${names[phase]} ${left?Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):''} | ${me.role||''} | العملات: ${st.coins}`;
+}
+io_.on('state',()=>{
+  const{me,phase}=st,act=me.alive&&!me.acted&&(phase==='vote'||(phase==='night'&&(me.wolf||me.seer||me.guard)));
+  $('hint').textContent=!me.alive&&phase!=='end'?'أنت ميت: تسمع ولا تتكلم.':phase==='lobby'?`الغرفة ${st.code}: ${st.players.length}/20 (أقل عدد 5)`:
+    act?(phase==='vote'?'اختر من تعدمه':me.wolf?'اختر الضحية':me.seer?'اكشف لاعبًا':'احمِ لاعبًا'):me.info||'';
+  $('players').replaceChildren(...st.players.map(p=>{const b=document.createElement('button');
+    b.textContent=p.name+(p.role?' ('+p.role+')':'')+(p.alive?'':' 💀');
+    b.className=[p.alive?'':'dead',p.id===st.speaker?'spk':'',p.role==='ذئب'?'wolf':''].join(' ');
+    b.disabled=!act||!p.alive;b.onclick=()=>io_.emit('act',p.id);return b}));
+  $('log').replaceChildren(...st.log.map(t=>Object.assign(document.createElement('div'),{textContent:t})));
+  $('start').hidden=!(st.host===me.id&&['lobby','end'].includes(phase));
+  $('done').hidden=!(phase==='speech'&&st.speaker===me.id);
+  $('reveal').hidden=!me.canReveal;$('reveal').textContent=`اكشف الذئاب (${st.cost} عملة)`;
+});
+for(const k of['start','done','reveal'])$(k).onclick=()=>io_.emit(k);
+setInterval(()=>st&&render(),500);
+</script></html>
